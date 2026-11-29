@@ -134,7 +134,6 @@ config INET
 
 if INET
 source "net/ipv4/Kconfig"
-source "net/ipv6/Kconfig"
 source "net/netlabel/Kconfig"
 source "net/mptcp/Kconfig"
 
@@ -245,14 +244,11 @@ config BRIDGE_NETFILTER
 
 source "net/netfilter/Kconfig"
 source "net/ipv4/netfilter/Kconfig"
-source "net/ipv6/netfilter/Kconfig"
 source "net/bridge/netfilter/Kconfig"
 
 endif # if NETFILTER
 
 source "net/sctp/Kconfig"
-source "net/rds/Kconfig"
-source "net/tipc/Kconfig"
 source "net/atm/Kconfig"
 source "net/l2tp/Kconfig"
 source "net/802/Kconfig"
@@ -260,7 +256,6 @@ source "net/bridge/Kconfig"
 source "net/dsa/Kconfig"
 source "net/8021q/Kconfig"
 source "net/llc/Kconfig"
-source "net/x25/Kconfig"
 source "net/lapb/Kconfig"
 source "net/phonet/Kconfig"
 source "net/6lowpan/Kconfig"
