@@ -16,6 +16,10 @@ set(LIFOX_JOBS "0" CACHE STRING
 set(LIFOX_KERNEL_COMPRESSION "XZ" CACHE STRING
     "Bootable kernel compression. Only upstream XZ/LZMA2 is accepted; a 7z archive is not a bootable kernel image.")
 set_property(CACHE LIFOX_KERNEL_COMPRESSION PROPERTY STRINGS XZ)
+set(LIFOX_INITRAMFS_SOURCE "" CACHE FILEPATH
+    "Optional newc archive embedded into bzImage. Use only a reviewed init; a test init that powers off is not a production boot path.")
+option(LIFOX_QEMU_COMPONENTS
+    "Make the QEMU test execute bundled xz, mkcert and nginx binaries from the guest image." OFF)
 option(LIFOX_RESET_CONFIG
     "Recreate .config from LIFOX_BASE_CONFIG on the next CMake configure. Manual menuconfig edits are otherwise preserved." OFF)
 option(LIFOX_MODULE_SIG_FORCE
@@ -62,7 +66,7 @@ endif()
 
 function(lifox_kconfig state symbol)
     execute_process(
-        COMMAND "${LIFOX_SCRIPTS_CONFIG}" --file "${LIFOX_KCONFIG}" "${state}" "${symbol}"
+        COMMAND "${LIFOX_SCRIPTS_CONFIG}" --file "${LIFOX_KCONFIG}" "${state}" "${symbol}" ${ARGN}
         WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
         RESULT_VARIABLE result ERROR_VARIABLE error OUTPUT_VARIABLE output)
     if(NOT result EQUAL 0)
@@ -88,6 +92,21 @@ endforeach()
 foreach(symbol IN ITEMS KERNEL_GZIP KERNEL_BZIP2 KERNEL_LZMA KERNEL_LZO KERNEL_LZ4 KERNEL_ZSTD)
     lifox_kconfig(-d "${symbol}")
 endforeach()
+if(LIFOX_INITRAMFS_SOURCE)
+    if(NOT EXISTS "${LIFOX_INITRAMFS_SOURCE}")
+        message(FATAL_ERROR "LIFOX_INITRAMFS_SOURCE does not exist: ${LIFOX_INITRAMFS_SOURCE}")
+    endif()
+    foreach(symbol IN ITEMS INITRAMFS_COMPRESSION_GZIP INITRAMFS_COMPRESSION_BZIP2
+            INITRAMFS_COMPRESSION_LZMA INITRAMFS_COMPRESSION_LZO
+            INITRAMFS_COMPRESSION_LZ4 INITRAMFS_COMPRESSION_ZSTD
+            INITRAMFS_COMPRESSION_NONE)
+        lifox_kconfig(-d "${symbol}")
+    endforeach()
+    lifox_kconfig(-e INITRAMFS_COMPRESSION_XZ)
+    lifox_kconfig(--set-str INITRAMFS_SOURCE "${LIFOX_INITRAMFS_SOURCE}")
+else()
+    lifox_kconfig(--set-val INITRAMFS_SOURCE "\"\"")
+endif()
 lifox_kconfig(-e KERNEL_XZ)
 lifox_kconfig(-e MODULE_SIG)
 lifox_kconfig(-e MODULE_SIG_ALL)
@@ -156,10 +175,16 @@ find_program(LIFOX_QEMU_EXECUTABLE NAMES qemu-system-x86_64
 find_program(LIFOX_HOST_CC NAMES cc gcc
     DOC "Host C compiler used to build the tiny static QEMU test init, not the target kernel.")
 if(LIFOX_ARCH STREQUAL "x86_64" AND LIFOX_QEMU_EXECUTABLE AND LIFOX_HOST_CC)
+    set(qemu_args --kernel "${LIFOX_KERNEL_IMAGE}" --work-dir "${CMAKE_BINARY_DIR}/qemu-smoke"
+        --qemu "${LIFOX_QEMU_EXECUTABLE}" --cc "${LIFOX_HOST_CC}")
+    if(LIFOX_QEMU_COMPONENTS)
+        list(APPEND qemu_args --components)
+    endif()
+    if(LIFOX_INITRAMFS_SOURCE)
+        list(APPEND qemu_args --builtin-initramfs)
+    endif()
     add_custom_target(lifox-qemu-smoke
-        COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/lifox/qemu_smoke.py"
-            --kernel "${LIFOX_KERNEL_IMAGE}" --work-dir "${CMAKE_BINARY_DIR}/qemu-smoke"
-            --qemu "${LIFOX_QEMU_EXECUTABLE}" --cc "${LIFOX_HOST_CC}"
+        COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/lifox/qemu_smoke.py" ${qemu_args}
         DEPENDS kernel
         COMMENT "Booting an isolated QEMU guest with no network or host drives"
         USES_TERMINAL VERBATIM)

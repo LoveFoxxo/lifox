@@ -75,6 +75,12 @@ cmake --build ../lifox-cmake-build --target stage
 
 安装只写入构建目录下的 `stage/`，不会运行 `make install`、改写 bootloader 或替换当前内核。`lifox-menuconfig` 可调整未受 CMake 管理的 Kconfig 项；重新执行 CMake 配置时会重新应用安全策略。7z 是用户态归档容器，不是 Linux 可启动镜像格式；不能将“7z”伪装成一种内核压缩算法。
 
+## 单镜像合体验证
+
+`scripts/lifox/bundle_userspace.py` 可将源码构建出的程序、动态 ELF 依赖闭包和受控设备节点生成可复现 `newc` 归档；CMake 的 `LIFOX_INITRAMFS_SOURCE` 将其嵌入 `bzImage`。这只是 Linux 原生的 initramfs 聚合，用户态隔离边界不变，不等同于把程序变成 ring0 代码。
+
+2026-11-30 已验证 XZ、mkcert 与裁剪 nginx 的合体镜像：不使用 QEMU 外挂 initrd，三个程序均在客户机内执行成功，连同原有内核检查共 14 项 PASS。产物为 `/tmp/lifox-components/bzImage-bundle-smoke`，其 `/init` 在测试后主动关机，**不得用于正常启动或投产**。浏览器参数界面、持久化启动策略和正式 `switch_root` 引导链尚未完成。
+
 ## 快速构建
 
 准备常见的 Linux 内核构建依赖，然后使用独立输出目录，避免污染源码树：

@@ -15,6 +15,7 @@ INIT_C = r"""
 #include <sys/reboot.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
 static int failures;
@@ -26,6 +27,21 @@ static void check(int condition, const char *name)
     if (!condition)
         failures++;
 }
+
+#ifdef LIFOX_COMPONENT_TEST
+static void check_program(const char *path, const char *argument)
+{
+    pid_t pid = fork();
+    int status;
+
+    if (pid == 0) {
+        execl(path, path, argument, (char *)NULL);
+        _exit(127);
+    }
+    check(pid > 0 && waitpid(pid, &status, 0) == pid &&
+          WIFEXITED(status) && WEXITSTATUS(status) == 0, path);
+}
+#endif
 
 static int filesystem_listed(const char *list, const char *name)
 {
@@ -79,6 +95,12 @@ int main(void)
     result = mount("debugfs", "/sys/kernel/debug", "debugfs", 0, NULL);
     check(result < 0, "debugfs mount rejected");
 
+#ifdef LIFOX_COMPONENT_TEST
+    check_program("/lifox/bin/xz", "--version");
+    check_program("/lifox/bin/mkcert", "-help");
+    check_program("/lifox/bin/nginx", "-v");
+#endif
+
     dprintf(STDOUT_FILENO, "LIFOX_QEMU_SMOKE=%s\n",
             failures ? "FAIL" : "PASS");
     sync();
@@ -123,6 +145,9 @@ def main():
     parser.add_argument("--qemu", required=True)
     parser.add_argument("--cc", default="cc")
     parser.add_argument("--timeout", type=int, default=120)
+    parser.add_argument("--components", action="store_true")
+    parser.add_argument("--builtin-initramfs", action="store_true")
+    parser.add_argument("--prepare-only", action="store_true")
     args = parser.parse_args()
     if not args.kernel.is_file():
         parser.error(f"kernel image not found: {args.kernel}")
@@ -132,14 +157,23 @@ def main():
     initramfs = args.work_dir / "initramfs.cpio"
     log = args.work_dir / "qemu.log"
     source.write_text(INIT_C)
-    subprocess.run([args.cc, "-static", "-O2", "-Wall", "-Wextra", "-Werror",
-                    "-o", str(init), str(source)], check=True)
+    compile_command = [args.cc, "-static", "-O2", "-Wall", "-Wextra", "-Werror"]
+    if args.components:
+        compile_command.append("-DLIFOX_COMPONENT_TEST")
+    compile_command.extend(["-o", str(init), str(source)])
+    subprocess.run(compile_command, check=True)
     make_initramfs(initramfs, init)
+    if args.prepare_only:
+        print(f"LIFOX_QEMU_PREPARED: {init} {initramfs}")
+        return 0
     command = [args.qemu, "-machine", "accel=tcg", "-m", "512M", "-smp", "2",
-               "-kernel", str(args.kernel), "-initrd", str(initramfs),
+               "-kernel", str(args.kernel)]
+    if not args.builtin_initramfs:
+        command.extend(["-initrd", str(initramfs)])
+    command.extend([
                "-append", "console=ttyS0 rdinit=/init panic=-1 loglevel=4",
                "-display", "none", "-serial", "stdio", "-monitor", "none",
-               "-nic", "none", "-no-reboot"]
+               "-nic", "none", "-no-reboot"])
     try:
         with log.open("w") as output:
             result = subprocess.run(command, stdout=output,
