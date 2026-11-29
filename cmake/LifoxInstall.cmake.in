@@ -1,4 +1,4 @@
-set(prefix "@CMAKE_INSTALL_PREFIX@")
+set(prefix "${CMAKE_INSTALL_PREFIX}")
 set(source "@CMAKE_CURRENT_SOURCE_DIR@")
 set(kbuild "@LIFOX_KBUILD_DIR@")
 set(image "@LIFOX_KERNEL_IMAGE@")
