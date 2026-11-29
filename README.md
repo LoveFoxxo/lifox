@@ -48,6 +48,8 @@ Lifox 基于上游 Linux 内核，围绕“减少遗留攻击面、保留明确�
 
 ## 验证结果
 
+2026-11-30 的 CMake 批次已完成独立目录全量构建、249 个模块签名标记核验、staging 安装及无网络 QEMU 启动；QEMU 覆盖 ext4、ext2/ext3 缺席、IPv4、IPv6 失败关闭、`debugfs` 和 `/proc/kcore` 共 11 项检查，全部通过。构建产物不自动安装到宿主机。
+
 最终 QEMU 日志以 `TEST_RESULT=PASS` 结束，覆盖以下行为：
 
 - ext4 正常注册，VirtIO ext4 可挂载、读取与卸载；
@@ -58,6 +60,20 @@ Lifox 基于上游 Linux 内核，围绕“减少遗留攻击面、保留明确�
 - W+X 映射检查通过。
 
 > 构建目录中的 `final-build.log` 保留了早期 IPv6 符号缺失记录；随后已完成修复、重新构建和模块安装。最终验证以当前提交对应的 `testfix.log` 与 `qemu.log` 为准。
+
+## CMake / cmake-gui 构建入口
+
+CMake 是 Lifox 的统一配置、审计、构建和 staging 安装入口；编译依赖图仍由上游 Kbuild 维护，避免复制内核构建规则。缓存变量均带说明，可在 `cmake-gui` 中查看。默认启用 XZ 内核镜像、强制模块签名并关闭 `debugfs` 与 `/proc/kcore`。
+
+```bash
+cmake -S . -B ../lifox-cmake-build -G Ninja
+cmake --build ../lifox-cmake-build --target lifox-config-audit
+ctest --test-dir ../lifox-cmake-build --output-on-failure
+cmake --build ../lifox-cmake-build -j2
+cmake --build ../lifox-cmake-build --target stage
+```
+
+安装只写入构建目录下的 `stage/`，不会运行 `make install`、改写 bootloader 或替换当前内核。`lifox-menuconfig` 可调整未受 CMake 管理的 Kconfig 项；重新执行 CMake 配置时会重新应用安全策略。7z 是用户态归档容器，不是 Linux 可启动镜像格式；不能将“7z”伪装成一种内核压缩算法。
 
 ## 快速构建
 
