@@ -1,0 +1,135 @@
+<div align="center">
+
+# LIFOX
+
+### 面向 IPv4-only 场景的实验性 Linux 内核硬化分支
+
+**删繁就简 · 失败关闭 · 模块签名 · 可复现验证**
+
+[![Base](https://img.shields.io/badge/Base-Linux%207.4.0--rc4-1f6feb)](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git)
+[![QEMU](https://img.shields.io/badge/QEMU%20Smoke-PASS-2ea44f)](#验证结果)
+[![Platform](https://img.shields.io/badge/Verified-x86__64-8250df)](#验证结果)
+[![License](https://img.shields.io/badge/License-GPL--2.0--only-d97706)](./COPYING)
+
+</div>
+
+> [!WARNING]
+> **Lifox 目前仍是研究、教学与安全实验版本，不是可直接投产的发行版。**
+> 当前通过的是特定 x86_64 配置的 QEMU 冒烟测试，不等同于硬件兼容性验证、模糊测试、并发压力测试或完整安全审计。
+
+## 项目概览
+
+Lifox 基于上游 Linux 内核，围绕“减少遗留攻击面、保留明确需要的通路、让不支持的功能失败关闭”进行改造。
+
+当前核心硬化提交以 `lifox-base-20261129` 为基线，共涉及 **249 个文件**，新增 **5,404 行**、删除 **142,954 行**。主要变化集中在文件系统、网络协议裁剪、构建配置和模块签名策略。
+
+| 项目 | 当前状态 |
+| --- | --- |
+| 上游基线 | `lifox-base-20261129`（`4f069ab1ec24`） |
+| 核心改造 | `600bebac5d57`（`lifox: build hardened IPv4-only modular kernel`） |
+| 开发分支 | `lifox/hardened-20261129` |
+| 已验证平台 | QEMU x86_64 |
+| 内核标识 | `7.4.0-rc4-lifox-01055-g600bebac5d57` |
+
+## 当前已落地
+
+| 领域 | 实现内容 | 验证方式 |
+| --- | --- | --- |
+| ext2 | 删除 `fs/ext2/`，同步清理 `fs/Kconfig` 与 `fs/Makefile` | 文件系统未注册，挂载被拒绝 |
+| ext3 | 移除 ext4 对 ext2/ext3 的兼容入口与挂载识别逻辑 | ext3 未注册，挂载被拒绝 |
+| IPv4 / IPv6 | 保留 IPv4；删除 `net/ipv6/` 及上下游构建引用 | IPv6 缺席，VirtIO IPv4 连通 |
+| 失败关闭 | 新增 `net/core/no_ipv6.c`，为仍引用 IPv6 ABI 的模块提供保守失败语义 | 模块链接与 QEMU 启动验证 |
+| 遗留协议 | 删除 X.25、RDS、TIPC 源码、Kconfig/Makefile 引用及对应 RDS 自测 | 构建与配置检查 |
+| 模块化 | 保留可卸载模块和按需加载基础，VirtIO 块设备与网络内置 | VirtIO ext4 与 IPv4 测试 |
+| 模块签名 | 强制签名，采用 RSA + SHA-512；未签名模块拒绝加载 | 未签名拒绝、已签名接受 |
+| 调试面收敛 | 关闭 `/proc/kcore`，`debugfs` 默认不允许访问 | QEMU 运行检查 |
+
+核心配置见 [`linux-native-ai.config`](./linux-native-ai.config)，IPv6 失败关闭实现见 [`net/core/no_ipv6.c`](./net/core/no_ipv6.c)。
+
+## 验证结果
+
+最终 QEMU 日志以 `TEST_RESULT=PASS` 结束，覆盖以下行为：
+
+- ext4 正常注册，VirtIO ext4 可挂载、读取与卸载；
+- ext2、ext3 均未注册，对应挂载请求被拒绝；
+- IPv6 协议栈缺席，VirtIO IPv4 网络保持连通；
+- `debugfs` 不可访问，`/proc/kcore` 未启用；
+- 未签名模块被拒绝，已签名模块可加载；
+- W+X 映射检查通过。
+
+> 构建目录中的 `final-build.log` 保留了早期 IPv6 符号缺失记录；随后已完成修复、重新构建和模块安装。最终验证以当前提交对应的 `testfix.log` 与 `qemu.log` 为准。
+
+## 快速构建
+
+准备常见的 Linux 内核构建依赖，然后使用独立输出目录，避免污染源码树：
+
+```bash
+git clone https://github.com/LoveFoxxo/lifox.git
+cd lifox
+
+export LIFOX_SRC="$PWD"
+export LIFOX_BUILD="$PWD/../lifox-build"
+
+mkdir -p "$LIFOX_BUILD"
+cp "$LIFOX_SRC/linux-native-ai.config" "$LIFOX_BUILD/.config"
+
+make O="$LIFOX_BUILD" olddefconfig
+make O="$LIFOX_BUILD" -j"$(nproc)"
+```
+
+按需安装模块到指定 staging 目录：
+
+```bash
+export LIFOX_INSTALL="$PWD/../lifox-install"
+mkdir -p "$LIFOX_INSTALL"
+make O="$LIFOX_BUILD" modules_install INSTALL_MOD_PATH="$LIFOX_INSTALL"
+```
+
+常用检查：
+
+```bash
+git diff --check
+./scripts/checkpatch.pl --no-tree --file net/core/no_ipv6.c
+```
+
+## 实验环境目录
+
+下列目录属于服务器上的工作区布局，不会全部进入 Git 仓库：
+
+| 路径 | 用途 | 是否作为源码推送 |
+| --- | --- | --- |
+| `/tmp/lifox` | **实际修改的 Linux 源码与 Git 仓库** | 是，仅跟踪文件 |
+| `/tmp/lifox-baseline-20261129` | 设计文档、原始配置与校验值 | 否 |
+| `/tmp/lifox-build` | `O=` 独立编译输出、日志和模块中间产物 | 否 |
+| `/tmp/lifox-test` | initramfs、ext4 镜像、安装树与 QEMU 日志 | 否 |
+
+`lib_math/`、`lib_security/`、`hd.docx` 与 `dh.docx` 当前是本地参考材料，通过 `.git/info/exclude` 排除。它们没有被纳入核心改造提交，也不应被描述为已经完成内核集成。
+
+## 尚未完成的设计目标
+
+以下目标仍需独立设计、实现和审计，当前提交没有宣称完成：
+
+- Intel、AMD、Arm、MIPS、RK3588 等架构的微码与统一接口扩展；
+- 反向增长的内存分配模型及新的网络内存分配器；
+- wolfSSL / BoringSSL 原生接入、TLS 接口改名与弱协议套件系统清理；
+- ELF 动作线程化、多叉进程信息块及自定义红黑树调度结构；
+- 自定义模块签名密钥体系；当前仍使用内核标准 RSA/SHA-512 签名流程；
+- 寄存器、栈、缓存与内存访问原子性的底层重构；
+- 全架构构建矩阵、KASAN/KCSAN/UBSAN、模糊测试、长稳与性能回归测试。
+
+## 开发与审阅
+
+1. 以上游基线为参照审阅差异：`git diff lifox-base-20261129..HEAD`。
+2. 将“协议不存在”与“协议调用失败关闭”分别验证，避免残留模块假成功。
+3. 修改配置后同时检查依赖、链接符号、内置功能和可加载模块。
+4. 在真实硬件或生产环境部署前，完成安全审计、恢复方案和回滚演练。
+5. 遵循 Linux 内核编码风格、GPL-2.0-only 许可及上游开发流程。
+
+## 许可证
+
+Lifox 基于 Linux，内核源码遵循 [`GPL-2.0-only`](./COPYING)。本地参考库及第三方材料分别遵循其原始许可证；它们不因出现在实验目录中而自动并入本仓库。
+
+<div align="center">
+<br>
+<strong>Lifox — 让保留下来的每一条路径都明确、可测、可审阅。</strong>
+</div>
