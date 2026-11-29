@@ -66,6 +66,7 @@ Lifox 基于上游 Linux 内核，围绕“减少遗留攻击面、保留明确�
 ```bash
 git clone https://github.com/LoveFoxxo/lifox.git
 cd lifox
+git submodule update --init
 
 export LIFOX_SRC="$PWD"
 export LIFOX_BUILD="$PWD/../lifox-build"
@@ -92,6 +93,21 @@ git diff --check
 ./scripts/checkpatch.pl --no-tree --file net/core/no_ipv6.c
 ```
 
+## 参考库子模块
+
+| 主仓库路径 | 独立仓库 | 内容 |
+| --- | --- | --- |
+| `lib_math/` | [LoveFoxxo/lifox-lib-math](https://github.com/LoveFoxxo/lifox-lib-math) | Armadillo、Bandicoot、CARMA、cereal、ensmallen、MAGMA、mlpack |
+| `lib_security/` | [LoveFoxxo/lifox-lib-security](https://github.com/LoveFoxxo/lifox-lib-security) | BoringSSL、GmSSL、liboqs、Mbed TLS、OpenSSL、wolfSSL |
+
+两个仓库均保存为**固定提交的扁平化源码快照**，内部上游子仓库也已展开。因此，在主仓库根目录执行普通命令即可完整初始化：
+
+```bash
+git submodule update --init
+```
+
+各组件的上游 URL、提交号和许可证均予保留；版本来源分别见两个子模块中的 `UPSTREAMS.md`。固定提交保证主仓库可复现，不会因上游分支变化而自动漂移。
+
 ## 实验环境目录
 
 下列目录属于服务器上的工作区布局，不会全部进入 Git 仓库：
@@ -103,7 +119,7 @@ git diff --check
 | `/tmp/lifox-build` | `O=` 独立编译输出、日志和模块中间产物 | 否 |
 | `/tmp/lifox-test` | initramfs、ext4 镜像、安装树与 QEMU 日志 | 否 |
 
-`lib_math/`、`lib_security/`、`hd.docx` 与 `dh.docx` 当前是本地参考材料，通过 `.git/info/exclude` 排除。它们没有被纳入核心改造提交，也不应被描述为已经完成内核集成。
+`lib_math/` 和 `lib_security/` 现已作为独立 Git 子模块纳入主仓库，参考源码快照不会混入内核历史；`hd.docx` 与 `dh.docx` 仍是本地设计材料，并通过 `.git/info/exclude` 排除。参考库被纳入版本管理不表示已经完成内核集成。
 
 ## 尚未完成的设计目标
 
@@ -127,7 +143,7 @@ git diff --check
 
 ## 许可证
 
-Lifox 基于 Linux，内核源码遵循 [`GPL-2.0-only`](./COPYING)。本地参考库及第三方材料分别遵循其原始许可证；它们不因出现在实验目录中而自动并入本仓库。
+Lifox 基于 Linux，内核源码遵循 [`GPL-2.0-only`](./COPYING)。参考子模块及其他第三方材料分别遵循其原始许可证；子模块中的组件许可证由对应独立仓库保存。
 
 <div align="center">
 <br>

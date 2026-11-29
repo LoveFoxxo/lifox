@@ -1,0 +1,6 @@
+[submodule "lib_math"]
+	path = lib_math
+	url = https://github.com/LoveFoxxo/lifox-lib-math.git
+[submodule "lib_security"]
+	path = lib_security
+	url = https://github.com/LoveFoxxo/lifox-lib-security.git
