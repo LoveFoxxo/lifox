@@ -15,6 +15,7 @@ INIT_C = r"""
 #include <sys/reboot.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/syscall.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -40,6 +41,42 @@ static void check_program(const char *path, const char *argument)
     }
     check(pid > 0 && waitpid(pid, &status, 0) == pid &&
           WIFEXITED(status) && WEXITSTATUS(status) == 0, path);
+}
+#endif
+
+#ifdef LIFOX_RING0_TEST
+static int load_module(const char *path)
+{
+    int fd = open(path, O_RDONLY | O_CLOEXEC);
+    int result;
+
+    if (fd < 0)
+        return -1;
+    result = syscall(SYS_finit_module, fd, "", 0);
+    close(fd);
+    return result;
+}
+
+static int wolfcrypt_sha256_registered(void)
+{
+    char registry[262144];
+    char *driver, *end, *selftest;
+    ssize_t length;
+    int fd = open("/proc/crypto", O_RDONLY | O_CLOEXEC);
+
+    if (fd < 0)
+        return 0;
+    length = read(fd, registry, sizeof(registry) - 1);
+    close(fd);
+    if (length <= 0)
+        return 0;
+    registry[length] = '\0';
+    driver = strstr(registry, "driver       : sha256-wolfcrypt\n");
+    if (!driver)
+        return 0;
+    end = strstr(driver, "\n\n");
+    selftest = strstr(driver, "selftest     : passed\n");
+    return selftest && (!end || selftest < end);
 }
 #endif
 
@@ -101,6 +138,36 @@ int main(void)
     check_program("/lifox/bin/nginx", "-v");
 #endif
 
+#ifdef LIFOX_RING0_TEST
+    errno = 0;
+    result = load_module("/lifox/modules/libwolfssl.ko");
+    check(result == 0, "signed wolfSSL ring0 load");
+    if (result < 0)
+        dprintf(STDOUT_FILENO, "wolfSSL finit_module errno=%d (%s)\n",
+                errno, strerror(errno));
+    check(access("/sys/module/libwolfssl", F_OK) == 0,
+          "wolfSSL ring0 module live");
+    check(wolfcrypt_sha256_registered(), "wolfCrypt SHA-256 KAPI selftest");
+
+    errno = 0;
+    result = load_module("/lifox/modules/lifox_wolfssl_selftest.ko");
+    check(result == 0, "ring0 SHA HMAC HKDF vectors");
+    if (result < 0)
+        dprintf(STDOUT_FILENO, "selftest finit_module errno=%d (%s)\n",
+                errno, strerror(errno));
+    check(access("/sys/module/lifox_wolfssl_selftest", F_OK) == 0,
+          "ring0 selftest module live");
+
+    errno = 0;
+    result = load_module("/lifox/modules/lifox_math_selftest.ko");
+    check(result == 0, "built-in ring0 math vectors");
+    if (result < 0)
+        dprintf(STDOUT_FILENO, "math selftest finit_module errno=%d (%s)\n",
+                errno, strerror(errno));
+    check(access("/sys/module/lifox_math_selftest", F_OK) == 0,
+          "ring0 math selftest live");
+#endif
+
     dprintf(STDOUT_FILENO, "LIFOX_QEMU_SMOKE=%s\n",
             failures ? "FAIL" : "PASS");
     sync();
@@ -126,9 +193,15 @@ def cpio_entry(blob, name, data=b"", mode=0):
     align4(blob)
 
 
-def make_initramfs(path, init_binary):
+def make_initramfs(path, init_binary, ring0_modules=()):
     blob = bytearray()
     cpio_entry(blob, "init", init_binary.read_bytes(), 0o100755)
+    if ring0_modules:
+        cpio_entry(blob, "lifox", mode=0o040755)
+        cpio_entry(blob, "lifox/modules", mode=0o040755)
+        for module in ring0_modules:
+            cpio_entry(blob, f"lifox/modules/{module.name}", module.read_bytes(),
+                       0o100644)
     cpio_entry(blob, "TRAILER!!!")
     path.write_bytes(blob)
 
@@ -146,11 +219,26 @@ def main():
     parser.add_argument("--cc", default="cc")
     parser.add_argument("--timeout", type=int, default=120)
     parser.add_argument("--components", action="store_true")
+    parser.add_argument("--ring0-lib", type=Path)
+    parser.add_argument("--ring0-selftest", type=Path)
+    parser.add_argument("--ring0-math-selftest", type=Path)
     parser.add_argument("--builtin-initramfs", action="store_true")
     parser.add_argument("--prepare-only", action="store_true")
     args = parser.parse_args()
     if not args.kernel.is_file():
         parser.error(f"kernel image not found: {args.kernel}")
+    if bool(args.ring0_lib) != bool(args.ring0_selftest):
+        parser.error("--ring0-lib and --ring0-selftest must be supplied together")
+    if args.ring0_math_selftest and not args.ring0_lib:
+        parser.error("--ring0-math-selftest requires the ring0 wolfSSL test pair")
+    ring0_modules = ()
+    if args.ring0_lib:
+        ring0_modules = (args.ring0_lib, args.ring0_selftest)
+        if args.ring0_math_selftest:
+            ring0_modules += (args.ring0_math_selftest,)
+        for module in ring0_modules:
+            if not module.is_file():
+                parser.error(f"ring0 module not found: {module}")
     args.work_dir.mkdir(parents=True, exist_ok=True)
     source = args.work_dir / "init.c"
     init = args.work_dir / "init"
@@ -160,9 +248,11 @@ def main():
     compile_command = [args.cc, "-static", "-O2", "-Wall", "-Wextra", "-Werror"]
     if args.components:
         compile_command.append("-DLIFOX_COMPONENT_TEST")
+    if ring0_modules:
+        compile_command.append("-DLIFOX_RING0_TEST")
     compile_command.extend(["-o", str(init), str(source)])
     subprocess.run(compile_command, check=True)
-    make_initramfs(initramfs, init)
+    make_initramfs(initramfs, init, ring0_modules)
     if args.prepare_only:
         print(f"LIFOX_QEMU_PREPARED: {init} {initramfs}")
         return 0
