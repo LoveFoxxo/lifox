@@ -33,6 +33,16 @@ option(LIFOX_ENABLE_PROC_KCORE
 
 find_program(LIFOX_MAKE_EXECUTABLE NAMES gmake make REQUIRED)
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
+option(LIFOX_DEEP_KCONFIG_GUI
+    "Expose every currently visible, prompted Kconfig symbol in cmake-gui with type, dependencies and original help." ON)
+execute_process(COMMAND "${Python3_EXECUTABLE}" -c "import kconfiglib; print(kconfiglib.__file__)"
+    OUTPUT_VARIABLE _lifox_kconfiglib_detected OUTPUT_STRIP_TRAILING_WHITESPACE
+    ERROR_QUIET)
+set(LIFOX_KCONFIGLIB "${_lifox_kconfiglib_detected}" CACHE FILEPATH
+    "Path to kconfiglib.py used for GUI metadata. The kernel's own Kconfig tools always decide the final configuration.")
+if(LIFOX_DEEP_KCONFIG_GUI AND NOT EXISTS "${LIFOX_KCONFIGLIB}")
+    message(FATAL_ERROR "Deep Kconfig GUI requires kconfiglib.py. Install kconfiglib or set LIFOX_KCONFIGLIB; use -DLIFOX_DEEP_KCONFIG_GUI=OFF only for the minimal interface.")
+endif()
 
 if(CMAKE_INSTALL_PREFIX_INITIALIZED_TO_DEFAULT)
     set(CMAKE_INSTALL_PREFIX "${CMAKE_BINARY_DIR}/stage" CACHE PATH
@@ -126,6 +136,51 @@ execute_process(
     RESULT_VARIABLE result OUTPUT_VARIABLE output ERROR_VARIABLE error)
 if(NOT result EQUAL 0)
     message(FATAL_ERROR "Kconfig olddefconfig failed:\n${output}${error}")
+endif()
+
+if(LIFOX_DEEP_KCONFIG_GUI)
+    set(LIFOX_KCONFIG_GUI_DIR "${CMAKE_BINARY_DIR}/kconfig-gui")
+    set(LIFOX_KCONFIG_GUI_SNAPSHOT "${LIFOX_KCONFIG_GUI_DIR}/snapshot.json")
+    set(LIFOX_KCONFIG_GUI_CACHE "${LIFOX_KCONFIG_GUI_DIR}/LifoxKconfigCache.cmake")
+    file(MAKE_DIRECTORY "${LIFOX_KCONFIG_GUI_DIR}")
+    set(LIFOX_KCONFIG_GUI_SYMBOLS "${LIFOX_KCONFIG_GUI_DIR}/symbols.list")
+    set(LIFOX_KCONFIG_GUI_INPUT "${LIFOX_KCONFIG_GUI_DIR}/current-cache.input")
+    file(MAKE_DIRECTORY "${LIFOX_KCONFIG_GUI_DIR}")
+    file(WRITE "${LIFOX_KCONFIG_GUI_INPUT}" "")
+    if(EXISTS "${LIFOX_KCONFIG_GUI_SYMBOLS}")
+        file(STRINGS "${LIFOX_KCONFIG_GUI_SYMBOLS}" _lifox_gui_symbols)
+        foreach(symbol IN LISTS _lifox_gui_symbols)
+            set(variable "LIFOX_KCONFIG_${symbol}")
+            if(DEFINED ${variable})
+                get_property(type CACHE "${variable}" PROPERTY TYPE)
+                file(APPEND "${LIFOX_KCONFIG_GUI_INPUT}" "${symbol}:${type}=${${variable}}\n")
+            endif()
+        endforeach()
+    endif()
+    execute_process(COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/lifox/kconfig_gui.py" apply
+        --source "${CMAKE_CURRENT_SOURCE_DIR}" --arch "${LIFOX_ARCH}" --config "${LIFOX_KCONFIG}"
+        --cmake-cache "${LIFOX_KCONFIG_GUI_INPUT}" --snapshot "${LIFOX_KCONFIG_GUI_SNAPSHOT}"
+        RESULT_VARIABLE result OUTPUT_VARIABLE output ERROR_VARIABLE error)
+    if(NOT result EQUAL 0)
+        message(FATAL_ERROR "Applying cmake-gui Kconfig edits failed:\n${output}${error}")
+    endif()
+    message(STATUS "${output}")
+    execute_process(COMMAND "${LIFOX_MAKE_EXECUTABLE}" ${LIFOX_KBUILD_ARGS} olddefconfig
+        WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+        RESULT_VARIABLE result OUTPUT_VARIABLE output ERROR_VARIABLE error)
+    if(NOT result EQUAL 0)
+        message(FATAL_ERROR "Kconfig dependency resolution failed:\n${output}${error}")
+    endif()
+    execute_process(COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/lifox/kconfig_gui.py" export
+        --source "${CMAKE_CURRENT_SOURCE_DIR}" --arch "${LIFOX_ARCH}" --config "${LIFOX_KCONFIG}"
+        --kconfiglib "${LIFOX_KCONFIGLIB}" --snapshot "${LIFOX_KCONFIG_GUI_SNAPSHOT}"
+        --output "${LIFOX_KCONFIG_GUI_CACHE}" --symbols "${LIFOX_KCONFIG_GUI_SYMBOLS}"
+        RESULT_VARIABLE result OUTPUT_VARIABLE output ERROR_VARIABLE error)
+    if(NOT result EQUAL 0)
+        message(FATAL_ERROR "Exporting Kconfig GUI metadata failed:\n${output}${error}")
+    endif()
+    include("${LIFOX_KCONFIG_GUI_CACHE}")
+    message(STATUS "${output}")
 endif()
 
 if(LIFOX_ARCH MATCHES "^(x86_64|i386)$")

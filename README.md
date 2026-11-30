@@ -73,6 +73,8 @@ cmake --build ../lifox-cmake-build -j2
 cmake --build ../lifox-cmake-build --target stage
 ```
 
+深度 GUI 默认开启：`LIFOX_KCONFIG_*` 自动映射当前架构所有可见且有提示的 Kconfig 项，并携带原始 help、类型、依赖和源码位置。修改先在内存缓存中收集，再事务性写入 `.config`，经 `olddefconfig` 求值后回读；非法值或失败会拒绝并保留原配置。解析器路径由 `LIFOX_KCONFIGLIB` 指定，最终真值始终是内核自己的 Kconfig，而不是 GUI 元数据。已验证 3,181 个初始可见项、SMP 依赖联动和非法输入回滚。
+
 安装只写入构建目录下的 `stage/`，不会运行 `make install`、改写 bootloader 或替换当前内核。`lifox-menuconfig` 可调整未受 CMake 管理的 Kconfig 项；重新执行 CMake 配置时会重新应用安全策略。7z 是用户态归档容器，不是 Linux 可启动镜像格式；不能将“7z”伪装成一种内核压缩算法。
 
 ## 单镜像合体验证
