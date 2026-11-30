@@ -30,6 +30,11 @@ option(LIFOX_ENABLE_DEBUG_FS
     "Expose debugfs. This enlarges the kernel attack/information-disclosure surface and is not audited as hardened." OFF)
 option(LIFOX_ENABLE_PROC_KCORE
     "Expose /proc/kcore. Keep disabled because it exposes kernel memory to privileged userspace." OFF)
+option(LIFOX_LIBRARY_FUSION
+    "Build the host-side BoringSSL and Armadillo verification surface. This does not link userspace libraries into ring0." ON)
+set(LIFOX_FUSION_MIN_COVERAGE "30" CACHE STRING
+    "Minimum passing percentage of fusion_manifest.json's declared verification interfaces; never a whole-library metric.")
+set_property(CACHE LIFOX_FUSION_MIN_COVERAGE PROPERTY STRINGS 30 50 75 100)
 
 find_program(LIFOX_MAKE_EXECUTABLE NAMES gmake make REQUIRED)
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
@@ -198,6 +203,8 @@ add_custom_target(kernel ALL
     WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
     COMMENT "Building Lifox through Kbuild (${LIFOX_ARCH}, ${LIFOX_JOBS} jobs)"
     USES_TERMINAL VERBATIM)
+add_subdirectory(fusion)
+
 add_custom_target(lifox-menuconfig
     COMMAND "${LIFOX_MAKE_EXECUTABLE}" ${LIFOX_KBUILD_ARGS} menuconfig
     WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"

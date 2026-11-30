@@ -68,12 +68,24 @@ CMake 是 Lifox 的统一配置、审计、构建和 staging 安装入口；编�
 ```bash
 cmake -S . -B ../lifox-cmake-build -G Ninja
 cmake --build ../lifox-cmake-build --target lifox-config-audit
-ctest --test-dir ../lifox-cmake-build --output-on-failure
 cmake --build ../lifox-cmake-build -j2
+ctest --test-dir ../lifox-cmake-build --output-on-failure
 cmake --build ../lifox-cmake-build --target stage
 ```
 
 深度 GUI 默认开启：`LIFOX_KCONFIG_*` 自动映射当前架构所有可见且有提示的 Kconfig 项，并携带原始 help、类型、依赖和源码位置。修改先在内存缓存中收集，再事务性写入 `.config`，经 `olddefconfig` 求值后回读；非法值或失败会拒绝并保留原配置。解析器路径由 `LIFOX_KCONFIGLIB` 指定，最终真值始终是内核自己的 Kconfig，而不是 GUI 元数据。已验证 3,181 个初始可见项、SMP 依赖联动和非法输入回滚。
+
+## lib_security / lib_math 融合验证面
+
+`fusion_manifest.json` 固定了 12 个内核安全相关的候选验证接口及唯一覆盖分母，避免用代码行数伪造融合比例。`lifox-fusion` 目标会构建并执行验证器，再由 `scripts/lifox/audit_fusion.py` 检查实际证据和最低覆盖率：
+
+```bash
+cmake --build ../lifox-cmake-build --target lifox-fusion -j2
+```
+
+当前完成 6/12，声明验证面覆盖率为 **50.00%**：BoringSSL 的 SHA-256、SHA-512、ChaCha20-Poly1305，以及 Armadillo 对照的页取整、容量增长、重试预算模型。测试包含标准已知答案、增量与一次性摘要一致性、AEAD 往返、篡改拒绝、输出缓冲区不足、算术上溢和第三次申请拒绝；新增验证器代码另经 ASan／UBSan 运行通过。`LIFOX_FUSION_MIN_COVERAGE` 默认要求 30%，提高门槛或出现失败、重复、未知接口及不完整报告都会使审计失败；`LIFOX_LIBRARY_FUSION=OFF` 可恢复不构建宿主验证器的最小配置。
+
+这里集成的是**宿主用户态验证面**：BoringSSL 真实静态链接，Armadillo 以头文件模板实例化参与独立向量对照。它不表示这些库已进入 ring0，不表示内核分配器已被替换，也不表示整个库的 50% 或性能收益已经得到证明。构建报告位于构建目录的 `fusion/fusion-report.json`。
 
 安装只写入构建目录下的 `stage/`，不会运行 `make install`、改写 bootloader 或替换当前内核。`lifox-menuconfig` 可调整未受 CMake 管理的 Kconfig 项；重新执行 CMake 配置时会重新应用安全策略。7z 是用户态归档容器，不是 Linux 可启动镜像格式；不能将“7z”伪装成一种内核压缩算法。
 
@@ -143,7 +155,7 @@ git submodule update --init
 | `/tmp/lifox-build` | `O=` 独立编译输出、日志和模块中间产物 | 否 |
 | `/tmp/lifox-test` | initramfs、ext4 镜像、安装树与 QEMU 日志 | 否 |
 
-`lib_math/` 和 `lib_security/` 现已作为独立 Git 子模块纳入主仓库，参考源码快照不会混入内核历史；`hd.docx` 与 `dh.docx` 仍是本地设计材料，并通过 `.git/info/exclude` 排除。参考库被纳入版本管理不表示已经完成内核集成。
+`lib_math/` 和 `lib_security/` 现已作为独立 Git 子模块纳入主仓库，参考源码快照不会混入内核历史；`hd.docx` 与 `dh.docx` 仍是本地设计材料，并通过 `.git/info/exclude` 排除。参考库被纳入版本管理及宿主验证不表示其代码已经进入 ring0。
 
 ## 尚未完成的设计目标
 

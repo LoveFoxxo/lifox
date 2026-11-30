@@ -1,0 +1,78 @@
+{
+  "schema": 1,
+  "scope": "Host-side cryptographic and allocation-safety verification interfaces for Lifox; this is not a claim of ring-0 replacement or whole-library coverage.",
+  "items": [
+    {
+      "id": "security.boringssl.sha256",
+      "library": "lib_security/boringssl",
+      "interface": "SHA256, SHA256_Init/Update/Final",
+      "purpose": "Cross-check SHA-256 one-shot and incremental known answers."
+    },
+    {
+      "id": "security.boringssl.sha512",
+      "library": "lib_security/boringssl",
+      "interface": "SHA512, SHA512_Init/Update/Final",
+      "purpose": "Cross-check SHA-512 one-shot and incremental known answers."
+    },
+    {
+      "id": "security.boringssl.chacha20_poly1305",
+      "library": "lib_security/boringssl",
+      "interface": "EVP_AEAD_CTX_init/seal/open with EVP_aead_chacha20_poly1305",
+      "purpose": "Verify RFC AEAD output, round-trip, bounded output and tamper rejection."
+    },
+    {
+      "id": "security.boringssl.hmac_sha256",
+      "library": "lib_security/boringssl",
+      "interface": "HMAC with EVP_sha256",
+      "purpose": "Candidate for authenticated metadata known-answer tests."
+    },
+    {
+      "id": "security.boringssl.hkdf_sha256",
+      "library": "lib_security/boringssl",
+      "interface": "HKDF with EVP_sha256",
+      "purpose": "Candidate for bounded key-derivation known-answer tests."
+    },
+    {
+      "id": "security.boringssl.rsa_pss_sha256",
+      "library": "lib_security/boringssl",
+      "interface": "RSA_sign/RSA_verify with RSA_PKCS1_PSS_PADDING",
+      "purpose": "Candidate for future module-signature interoperability tests."
+    },
+    {
+      "id": "math.armadillo.page_rounding",
+      "library": "lib_math/armadillo-code",
+      "interface": "arma::Col<arma::u64> checked vector comparison",
+      "purpose": "Differential-check page rounding and reject arithmetic overflow."
+    },
+    {
+      "id": "math.armadillo.capacity_growth",
+      "library": "lib_math/armadillo-code",
+      "interface": "arma::Col<arma::u64> element-wise geometric reference model",
+      "purpose": "Differential-check bounded geometric capacity growth."
+    },
+    {
+      "id": "math.armadillo.retry_budget",
+      "library": "lib_math/armadillo-code",
+      "interface": "arma::Col<arma::u64> request-budget comparison",
+      "purpose": "Verify that a third allocation request is rejected without overflow."
+    },
+    {
+      "id": "math.armadillo.matrix_bounds",
+      "library": "lib_math/armadillo-code",
+      "interface": "arma::Mat dimension and element-count model",
+      "purpose": "Candidate for matrix-sized allocation overflow tests."
+    },
+    {
+      "id": "math.armadillo.address_ranges",
+      "library": "lib_math/armadillo-code",
+      "interface": "arma::Mat interval endpoint model",
+      "purpose": "Candidate for address-range overlap and overflow tests."
+    },
+    {
+      "id": "math.armadillo.quota_conservation",
+      "library": "lib_math/armadillo-code",
+      "interface": "arma::Col<arma::u64> batch accounting model",
+      "purpose": "Candidate for allocation and release quota-conservation tests."
+    }
+  ]
+}
