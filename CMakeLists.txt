@@ -230,6 +230,8 @@ add_custom_target(lifox-config-audit
 if(BUILD_TESTING)
     add_test(NAME lifox-config-audit
         COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/lifox/audit_config.py" ${audit_args})
+    add_test(NAME lifox-baseline-audit-unit
+        COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/lifox/test_linux_baseline_audit.py")
 endif()
 
 find_program(LIFOX_QEMU_EXECUTABLE NAMES qemu-system-x86_64
