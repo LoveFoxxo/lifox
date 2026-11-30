@@ -196,3 +196,8 @@ sphinx_*/
 
 # bc language scripts (not LLVM bitcode)
 !kernel/time/timeconst.bc
+
+# Lifox local third-party source checkouts; fixed revisions are documented, not vendored here.
+/lib_zip/
+/mkcert/
+/nginx/

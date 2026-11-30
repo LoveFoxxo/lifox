@@ -104,6 +104,23 @@ endforeach()
 foreach(symbol IN ITEMS KEXEC KEXEC_FILE USERFAULTFD)
     lifox_kconfig(-d "${symbol}")
 endforeach()
+# Browser-controlled memory and LSM facilities; policy application remains allowlisted.
+foreach(symbol IN ITEMS HUGETLBFS HUGETLB_PAGE TRANSPARENT_HUGEPAGE
+        SECURITY_APPARMOR SECURITY_APPARMOR_INTROSPECT_POLICY
+        SECURITY_APPARMOR_HASH SECURITY_APPARMOR_PARANOID_LOAD)
+    lifox_kconfig(-e "${symbol}")
+endforeach()
+lifox_kconfig(-e TRANSPARENT_HUGEPAGE_MADVISE)
+lifox_kconfig(-d TRANSPARENT_HUGEPAGE_ALWAYS)
+# The control plane can manage USB authorization without preloading out-of-tree modules.
+foreach(symbol IN ITEMS USB USB_COMMON USB_XHCI_HCD USB_XHCI_PCI)
+    lifox_kconfig(-e "${symbol}")
+endforeach()
+lifox_kconfig(-d SECURITY_SELINUX)
+lifox_kconfig(-d DEFAULT_SECURITY_SELINUX)
+lifox_kconfig(-e DEFAULT_SECURITY_APPARMOR)
+# CONFIG_LSM overrides the legacy default choice once set; keep SELinux out of that list too.
+lifox_kconfig(--set-str LSM "landlock,lockdown,yama,loadpin,safesetid,apparmor,ipe,bpf")
 foreach(symbol IN ITEMS KERNEL_GZIP KERNEL_BZIP2 KERNEL_LZMA KERNEL_LZO KERNEL_LZ4 KERNEL_ZSTD)
     lifox_kconfig(-d "${symbol}")
 endforeach()

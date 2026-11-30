@@ -1,0 +1,27 @@
+# Lifox nginx policy: loaded by /sbin/init before the executable starts.
+profile lifox_nginx /lifox/bin/nginx flags=(attach_disconnected) {
+  capability setuid,
+  capability setgid,
+  capability chown,
+  capability sys_resource,
+
+  network inet stream,
+
+  signal (send receive) peer=lifox_nginx,
+  signal (receive) peer=unconfined,
+
+  /lifox/bin/nginx mr,
+  /lib64/ld-linux-x86-64.so.2 mr,
+  /lib/x86_64-linux-gnu/libc.so.6 mr,
+
+  /etc/nsswitch.conf r,
+  /etc/passwd r,
+  /etc/group r,
+  /etc/lifox/ rw,
+  /etc/lifox/** rwk,
+  /run/lifox/ rw,
+  /run/lifox/** rwk,
+
+  /dev/null rw,
+  /dev/urandom r,
+}
