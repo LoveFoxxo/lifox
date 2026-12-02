@@ -1,0 +1,21 @@
+dir /dev 0755 0 0
+nod /dev/console 0600 0 0 c 5 1
+dir /bin 0755 0 0
+dir /sbin 0755 0 0
+dir /usr 0755 0 0
+dir /usr/bin 0755 0 0
+dir /usr/sbin 0755 0 0
+dir /proc 0755 0 0
+dir /sys 0755 0 0
+dir /tmp 1777 0 0
+dir /run 0755 0 0
+dir /newroot 0755 0 0
+dir /lifox-config 0755 0 0
+file /bin/busybox @@BUSYBOX@@ 0755 0 0
+file /init @@SRC@@/usr/lifox-initramfs/init 0755 0 0
+dir /www 0755 0 0
+dir /www/cgi-bin 0755 0 0
+file /www/index.html @@SRC@@/usr/lifox-initramfs/www/index.html 0644 0 0
+file /www/style.css @@SRC@@/usr/lifox-initramfs/www/style.css 0644 0 0
+file /www/app.js @@SRC@@/usr/lifox-initramfs/www/app.js 0644 0 0
+file /www/cgi-bin/validate @@SRC@@/usr/lifox-initramfs/www/cgi-bin/validate 0755 0 0

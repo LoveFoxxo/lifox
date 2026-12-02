@@ -1,0 +1,35 @@
+#!/bin/busybox sh
+# Read-only validation endpoint: never writes configuration or changes state.
+PATH=/sbin:/bin:/usr/sbin:/usr/bin
+umask 077
+set -f
+printf 'Content-Type: application/json\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\n\r\n'
+case "$REQUEST_METHOD" in POST) ;; *) printf '{"ok":false,"error":"POST required"}\n'; exit 0 ;; esac
+case "${CONTENT_LENGTH:-0}" in ''|*[!0-9]*) printf '{"ok":false,"error":"length"}\n'; exit 0 ;; esac
+[ "${CONTENT_LENGTH:-0}" -gt 0 ] && [ "${CONTENT_LENGTH:-0}" -le 4096 ] || {
+	printf '{"ok":false,"error":"length"}\n'; exit 0;
+}
+body=$(dd bs=1 count="$CONTENT_LENGTH" 2>/dev/null) || {
+	printf '{"ok":false,"error":"read"}\n'; exit 0;
+}
+old_ifs=$IFS
+IFS='&'
+set -- $body
+IFS=$old_ifs
+[ "$#" -gt 0 ] && [ "$#" -le 16 ] || {
+	printf '{"ok":false,"error":"fields"}\n'; exit 0;
+}
+for pair in "$@"; do
+	case "$pair" in *=*) ;; *) printf '{"ok":false,"error":"pair"}\n'; exit 0 ;; esac
+	encoded_key=${pair%%=*}
+	encoded_value=${pair#*=}
+	key=$(busybox httpd -d "$encoded_key") || exit 0
+	value=$(busybox httpd -d "$encoded_value") || exit 0
+	case "$key" in lifox.*|root|rootfstype|rootflags) ;; *)
+		printf '{"ok":false,"error":"key"}\n'; exit 0 ;; esac
+	if ! /init --validate "$key" "$value"; then
+		printf '{"ok":false,"error":"invalid","field":"%s"}\n' "$key"
+		exit 0
+	fi
+done
+printf '{"ok":true}\n'

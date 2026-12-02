@@ -1,0 +1,10 @@
+{
+  "scope": "Lifox-owned security service surfaces, not upstream kernel LOC",
+  "services": [
+    {"name": "boot-entropy-and-domain-separation", "owner": "lifox-lib-math"},
+    {"name": "ephemeral-swap-key-lifecycle", "owner": "lifox-lib-security"},
+    {"name": "openssl-oqs-af-alg-provider", "owner": "lifox-lib-security"},
+    {"name": "aes-xts-block-transform", "owner": "linux-crypto-api"},
+    {"name": "rsa-sha512-module-signature", "owner": "linux-crypto-api"}
+  ]
+}

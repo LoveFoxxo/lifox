@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'">
+  <meta name="referrer" content="no-referrer">
+  <title>Lifox / 下一节点启动校验</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <header class="topline"><span>[ LIFOX / BOOT NODE ]</span><span class="live">READ-ONLY VALIDATION</span></header>
+  <main>
+    <section class="intro" aria-labelledby="title">
+      <p class="index">01 / NEXT STAGE</p>
+      <h1 id="title">先验证，<br>再进入下一节点。</h1>
+      <p class="lede">此页面不修改启动配置。参数由当前内核中的同一套白名单再次校验；持久化只能由引导命令行显式授权。</p>
+      <pre id="effective" aria-label="当前生效配置">正在读取生效配置…</pre>
+    </section>
+    <section class="validator" aria-labelledby="form-title">
+      <p class="index">02 / PARAMETER CHECK</p>
+      <h2 id="form-title">启动参数校验</h2>
+      <form id="boot-form" novalidate>
+        <label>根设备<input name="lifox.root" value="LABEL=LIFOXROOT" required maxlength="160" autocomplete="off"></label>
+        <div class="pair">
+          <label>根文件系统<select name="lifox.rootfstype"><option>auto</option><option>ext4</option><option>xfs</option></select></label>
+          <label>挂载模式<select name="lifox.rootmode"><option>ro</option><option>rw</option></select></label>
+        </div>
+        <label>挂载参数<input name="lifox.rootflags" value="defaults,noatime" required maxlength="256" autocomplete="off"></label>
+        <div class="pair">
+          <label>正式 init<select name="lifox.init"><option>auto</option><option>systemd</option><option>sysv</option><option>openrc</option></select></label>
+          <label>内存策略<select name="lifox.mem"><option>audit</option><option selected>balanced</option><option>strict</option></select></label>
+        </div>
+        <div class="pair">
+          <label>网络<select name="lifox.net"><option>off</option><option>dhcp</option></select></label>
+          <label>接口<input name="lifox.iface" value="eth0" required maxlength="15"></label>
+        </div>
+        <div class="pair">
+          <label>界面<select name="lifox.ui"><option>off</option><option selected>readonly</option></select></label>
+          <label>设备超时<input name="lifox.timeout" type="number" min="1" max="120" value="20" required></label>
+        </div>
+        <div class="pair">
+          <label>监听地址<input name="lifox.ui_addr" value="127.0.0.1" inputmode="decimal" required></label>
+          <label>端口<input name="lifox.ui_port" type="number" min="1024" max="65535" value="8080" required></label>
+        </div>
+        <button type="submit">仅校验参数 <span aria-hidden="true">→</span></button>
+        <output id="result" role="status" aria-live="polite">等待校验；任何输入都不会在此页面保存。</output>
+      </form>
+    </section>
+  </main>
+  <footer><span>EXT4 / XFS / VFAT(ESP)</span><span>AES-256-XTS · EPHEMERAL SWAP KEYS</span></footer>
+</body>
+</html>

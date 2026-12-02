@@ -1,0 +1,362 @@
+#!/bin/busybox sh
+# Lifox production initramfs entry point. No eval, source, or arbitrary init path.
+PATH=/sbin:/bin:/usr/sbin:/usr/bin
+export PATH
+umask 077
+set -f
+
+NEWROOT=/newroot
+CFGROOT=/lifox-config
+RUNTIME=/run/lifox
+CONFIG_DEVICE=LABEL=LIFOXCFG
+
+init_defaults()
+{
+	ROOT=LABEL=LIFOXROOT
+	ROOTFSTYPE=auto
+	ROOTFLAGS=defaults
+	INIT_MODE=auto
+	ROOT_MODE=ro
+	MEM_POLICY=balanced
+	UI_MODE=off
+	UI_ADDRESS=127.0.0.1
+	UI_PORT=8080
+	NETWORK=off
+	IFACE=eth0
+	TIMEOUT=20
+	LOGLEVEL=4
+	PERSIST=0
+	RESCUE=0
+}
+
+log()
+{
+	printf 'lifox-init: %s\n' "$*" > /dev/console 2>/dev/null || :
+	[ ! -w /dev/kmsg ] || printf 'lifox-init: %s\n' "$*" > /dev/kmsg
+}
+
+valid_ipv4()
+{
+	old_ifs=$IFS
+	IFS=.
+	set -- $1
+	IFS=$old_ifs
+	[ "$#" -eq 4 ] || return 1
+	for octet in "$@"; do
+		case "$octet" in ''|*[!0-9]*) return 1 ;; esac
+		[ "$octet" -le 255 ] 2>/dev/null || return 1
+	done
+	return 0
+}
+
+apply_option()
+{
+	key=$1
+	value=$2
+	allow_dangerous=${3:-0}
+	case "$key" in
+	root|lifox.root)
+		printf '%s' "$value" | grep -Eq '^(/dev/[A-Za-z0-9._/:+-]+|(UUID|LABEL|PARTUUID|PARTLABEL)=[A-Za-z0-9._:+-]+)$' || return 1
+		[ "${#value}" -le 160 ] || return 1
+		ROOT=$value
+		;;
+	rootfstype|lifox.rootfstype)
+		case "$value" in auto|ext4|xfs) ROOTFSTYPE=$value ;; *) return 1 ;; esac
+		;;
+	rootflags|lifox.rootflags)
+		printf '%s' "$value" | grep -Eq '^[A-Za-z0-9_=,.:-]{1,256}$' || return 1
+		ROOTFLAGS=$value
+		;;
+	lifox.init)
+		case "$value" in auto|systemd|sysv|openrc) INIT_MODE=$value ;; *) return 1 ;; esac
+		;;
+	lifox.rootmode)
+		case "$value" in ro|rw) ROOT_MODE=$value ;; *) return 1 ;; esac
+		;;
+	lifox.mem)
+		case "$value" in audit|balanced|strict) MEM_POLICY=$value ;; *) return 1 ;; esac
+		;;
+	lifox.ui)
+		case "$value" in off|readonly) UI_MODE=$value ;; *) return 1 ;; esac
+		;;
+	lifox.ui_addr)
+		valid_ipv4 "$value" || return 1
+		UI_ADDRESS=$value
+		;;
+	lifox.ui_port)
+		case "$value" in ''|*[!0-9]*) return 1 ;; esac
+		[ "$value" -ge 1024 ] && [ "$value" -le 65535 ] || return 1
+		UI_PORT=$value
+		;;
+	lifox.net)
+		case "$value" in off|dhcp) NETWORK=$value ;; *) return 1 ;; esac
+		;;
+	lifox.iface)
+		printf '%s' "$value" | grep -Eq '^[A-Za-z0-9_.-]{1,15}$' || return 1
+		IFACE=$value
+		;;
+	lifox.timeout)
+		case "$value" in ''|*[!0-9]*) return 1 ;; esac
+		[ "$value" -ge 1 ] && [ "$value" -le 120 ] || return 1
+		TIMEOUT=$value
+		;;
+	lifox.loglevel)
+		case "$value" in [0-7]) LOGLEVEL=$value ;; *) return 1 ;; esac
+		;;
+	lifox.config)
+		printf '%s' "$value" | grep -Eq '^(/dev/[A-Za-z0-9._/:+-]+|(UUID|LABEL|PARTUUID|PARTLABEL)=[A-Za-z0-9._:+-]+)$' || return 1
+		CONFIG_DEVICE=$value
+		;;
+	lifox.persist)
+		[ "$allow_dangerous" = 1 ] || return 1
+		case "$value" in 0|1) PERSIST=$value ;; *) return 1 ;; esac
+		;;
+	lifox.rescue)
+		[ "$allow_dangerous" = 1 ] || return 1
+		case "$value" in 0|1) RESCUE=$value ;; *) return 1 ;; esac
+		;;
+	ro|rw)
+		ROOT_MODE=$key
+		;;
+	*)
+		return 1
+		;;
+	esac
+	return 0
+}
+
+self_test()
+{
+	init_defaults
+	for pair in \
+		'lifox.root=UUID=123e4567-e89b-12d3-a456-426614174000' \
+		'lifox.root=/dev/vda1' 'lifox.rootfstype=xfs' 'lifox.init=systemd' \
+		'lifox.mem=strict' 'lifox.ui=readonly' 'lifox.ui_addr=127.0.0.1' \
+		'lifox.ui_port=8080' 'lifox.net=dhcp' 'lifox.iface=eth0.2' \
+		'lifox.timeout=30' 'lifox.rootflags=defaults,noatime,nodiratime'; do
+		apply_option "${pair%%=*}" "${pair#*=}" 0 || {
+			printf 'self-test valid input rejected: %s\n' "$pair"
+			return 1
+		}
+	done
+	for pair in \
+		'lifox.root=/dev/vda1;reboot' 'lifox.root=../../etc/passwd' \
+		'lifox.rootfstype=btrfs' 'lifox.init=/bin/sh' 'lifox.mem=disabled' \
+		'lifox.ui=readwrite' 'lifox.ui_addr=999.1.1.1' 'lifox.ui_port=80' \
+		'lifox.net=shell' 'lifox.iface=eth0/foo' 'lifox.timeout=999' \
+		'lifox.persist=1' 'lifox.rescue=1' 'unknown=value'; do
+		if apply_option "${pair%%=*}" "${pair#*=}" 0; then
+			printf 'self-test invalid input accepted: %s\n' "$pair"
+			return 1
+		fi
+	done
+	apply_option lifox.persist 1 1 || return 1
+	apply_option lifox.rescue 1 1 || return 1
+	printf 'LIFOX_INIT_SELF_TEST=PASS\n'
+	return 0
+}
+
+if [ "${1:-}" = '--self-test' ]; then
+	shift
+	self_test
+	exit $?
+fi
+if [ "${1:-}" = '--validate' ]; then
+	[ "$#" -eq 3 ] || exit 2
+	init_defaults
+	apply_option "$2" "$3" 0
+	exit $?
+fi
+
+fatal()
+{
+	log "FATAL: $*"
+	if [ "$RESCUE" = 1 ]; then
+		log 'explicit rescue requested; opening console shell'
+		setsid cttyhack /bin/sh
+	else
+		log 'refusing an unsafe or ambiguous boot; power off or correct boot policy'
+	fi
+	poweroff -f 2>/dev/null || :
+	while :; do sleep 3600; done
+}
+
+resolve_device()
+{
+	case "$1" in
+	UUID=*|LABEL=*|PARTUUID=*|PARTLABEL=*) findfs "$1" 2>/dev/null ;;
+	/dev/*) [ -b "$1" ] && printf '%s\n' "$1" ;;
+	*) return 1 ;;
+	esac
+}
+
+load_persistent_policy()
+{
+	device=$(resolve_device "$CONFIG_DEVICE" 2>/dev/null) || return 0
+	mkdir -p "$CFGROOT"
+	mount -t auto -o ro,nosuid,nodev,noexec "$device" "$CFGROOT" || return 1
+	policy=$CFGROOT/lifox-boot.conf
+	if [ -f "$policy" ] && [ ! -L "$policy" ]; then
+		[ "$(wc -c < "$policy")" -le 16384 ] || return 1
+		while IFS= read -r line || [ -n "$line" ]; do
+			case "$line" in ''|'#'*) continue ;; esac
+			case "$line" in *=*) ;; *) return 1 ;; esac
+			apply_option "${line%%=*}" "${line#*=}" 0 || return 1
+		done < "$policy"
+	fi
+	return 0
+}
+
+prescan_config_device()
+{
+	for argument in $(cat /proc/cmdline); do
+		case "$argument" in
+		lifox.config=*)
+			apply_option lifox.config "${argument#*=}" 1 || fatal 'invalid configuration device'
+			;;
+		esac
+	done
+}
+
+parse_cmdline()
+{
+	for argument in $(cat /proc/cmdline); do
+		case "$argument" in
+		root=*|rootfstype=*|rootflags=*|ro|rw|lifox.*)
+			apply_option "${argument%%=*}" "${argument#*=}" 1 ||
+				fatal "invalid boot parameter: ${argument%%=*}"
+			;;
+		esac
+	done
+}
+
+persist_policy()
+{
+	[ "$PERSIST" = 1 ] || return 0
+	device=$(resolve_device "$CONFIG_DEVICE") || {
+		log 'LIFOXCFG is absent; policy was not persisted'
+		return 1
+	}
+	grep -q " $CFGROOT " /proc/mounts || mount -t auto -o ro "$device" "$CFGROOT" || return 1
+	mount -o remount,rw "$CFGROOT" || return 1
+	temporary=$CFGROOT/.lifox-boot.conf.$$
+	{
+		printf '# Lifox validated boot policy; command-line values take precedence.\n'
+		printf 'lifox.root=%s\n' "$ROOT"
+		printf 'lifox.rootfstype=%s\n' "$ROOTFSTYPE"
+		printf 'lifox.rootflags=%s\n' "$ROOTFLAGS"
+		printf 'lifox.rootmode=%s\n' "$ROOT_MODE"
+		printf 'lifox.init=%s\n' "$INIT_MODE"
+		printf 'lifox.mem=%s\n' "$MEM_POLICY"
+		printf 'lifox.ui=%s\n' "$UI_MODE"
+		printf 'lifox.ui_addr=%s\n' "$UI_ADDRESS"
+		printf 'lifox.ui_port=%s\n' "$UI_PORT"
+		printf 'lifox.net=%s\n' "$NETWORK"
+		printf 'lifox.iface=%s\n' "$IFACE"
+		printf 'lifox.timeout=%s\n' "$TIMEOUT"
+		printf 'lifox.loglevel=%s\n' "$LOGLEVEL"
+	} > "$temporary" || return 1
+	chmod 0600 "$temporary"
+	mv -f "$temporary" "$CFGROOT/lifox-boot.conf" || return 1
+	sync
+	mount -o remount,ro "$CFGROOT" || return 1
+	log 'validated boot policy persisted atomically'
+	return 0
+}
+
+apply_runtime_policy()
+{
+	case "$MEM_POLICY" in audit) mode=0 ;; balanced) mode=1 ;; strict) mode=2 ;; esac
+	parameter=/sys/module/lifox_memory_adapter/parameters/memory_mode
+	if [ -w "$parameter" ]; then
+		printf '%s\n' "$mode" > "$parameter" || fatal 'cannot apply memory policy'
+	else
+		fatal 'Lifox memory policy parameter is unavailable'
+	fi
+	printf '%s\n' "$LOGLEVEL" > /proc/sys/kernel/printk || :
+}
+
+start_interface()
+{
+	[ "$UI_MODE" = readonly ] || return 0
+	if [ "$NETWORK" = dhcp ]; then
+		ip link set "$IFACE" up || fatal 'cannot enable validated network interface'
+		udhcpc -q -n -i "$IFACE" || fatal 'DHCP failed'
+	fi
+	mkdir -p "$RUNTIME/www"
+	cp -a /www/. "$RUNTIME/www/" || fatal 'cannot stage read-only validation UI'
+	{
+		printf 'root=%s\nfstype=%s\ninit=%s\nrootmode=%s\n' "$ROOT" "$ROOTFSTYPE" "$INIT_MODE" "$ROOT_MODE"
+		printf 'memory=%s\nnetwork=%s\nui=readonly\n' "$MEM_POLICY" "$NETWORK"
+	} > "$RUNTIME/www/effective.conf"
+	httpd -f -p "$UI_ADDRESS:$UI_PORT" -h "$RUNTIME/www" &
+	HTTPD_PID=$!
+	kill -0 "$HTTPD_PID" 2>/dev/null || fatal 'cannot start read-only validation UI'
+	log "read-only validation UI on $UI_ADDRESS:$UI_PORT"
+}
+
+mount_real_root()
+{
+	elapsed=0
+	device=
+	while [ "$elapsed" -lt "$TIMEOUT" ]; do
+		device=$(resolve_device "$ROOT" 2>/dev/null) && break
+		sleep 1
+		elapsed=$((elapsed + 1))
+	done
+	[ -n "$device" ] || fatal 'root device not found before timeout'
+	mkdir -p "$NEWROOT"
+	mount -t "$ROOTFSTYPE" -o "$ROOTFLAGS,$ROOT_MODE" "$device" "$NEWROOT" ||
+		fatal 'validated root mount failed'
+	grep -q " $NEWROOT " /proc/mounts || fatal 'new root is not a mount point'
+}
+
+select_init()
+{
+	case "$INIT_MODE" in
+	systemd) candidates='/usr/lib/systemd/systemd' ;;
+	sysv|openrc) candidates='/sbin/init' ;;
+	auto) candidates='/usr/lib/systemd/systemd /sbin/init /etc/init' ;;
+	esac
+	for candidate in $candidates; do
+		if [ -x "$NEWROOT$candidate" ] && [ ! -L "$NEWROOT$candidate" ]; then
+			REAL_INIT=$candidate
+			return 0
+		fi
+	done
+	return 1
+}
+
+if [ "$$" -ne 1 ]; then
+	printf 'Lifox init must run as PID 1; use --self-test or --validate.\n' >&2
+	exit 2
+fi
+init_defaults
+/bin/busybox --install -s
+mount -t devtmpfs -o nosuid,noexec devtmpfs /dev 2>/dev/null || mount -t tmpfs -o mode=0755,nosuid tmpfs /dev
+mount -t proc -o nosuid,nodev,noexec proc /proc
+mount -t sysfs -o nosuid,nodev,noexec sysfs /sys
+mount -t tmpfs -o mode=0755,nosuid,nodev tmpfs /run
+mount -t tmpfs -o mode=1777,nosuid,nodev,noexec tmpfs /tmp
+mkdir -p "$NEWROOT" "$CFGROOT" "$RUNTIME"
+prescan_config_device
+load_persistent_policy || fatal 'persistent policy is invalid; refusing to ignore it'
+parse_cmdline
+apply_runtime_policy
+persist_policy || fatal 'explicit persistence request failed'
+start_interface
+mount_real_root
+select_init || fatal 'no validated real init found'
+if [ "$UI_MODE" = readonly ]; then
+	kill "$HTTPD_PID" 2>/dev/null || :
+	wait "$HTTPD_PID" 2>/dev/null || :
+fi
+for directory in dev proc sys run; do
+	mkdir -p "$NEWROOT/$directory"
+	mount --move "/$directory" "$NEWROOT/$directory" || fatal "cannot move /$directory"
+done
+log "switch_root to $REAL_INIT"
+# switch_root must replace PID 1; a child process is deliberately rejected.
+# shellcheck disable=SC2093
+exec switch_root -c /dev/console "$NEWROOT" "$REAL_INIT"
+fatal 'switch_root exec failed'
