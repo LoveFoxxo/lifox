@@ -2,6 +2,8 @@
 
 > **独立实现声明**：本分支是 Lifox 的独立实验基线，永久不参与 `main` 的 merge，不接受以合并进 `main` 为目标的 Pull Request，也不把上游合并提示视为待办。新功能只能在独立审阅、独立测试和明确同意后进入本分支。
 >
+> 正式入口为 `https://github.com/LoveFoxxo/lifox-independent`，该仓库不创建 `main` 分支；`LoveFoxxo/lifox` 中的同名 orphan 分支仅作镜像。任何 GitHub PR/merge 提示都不构成合并授权。
+>
 > 本树仍以 Linux GPL-2.0-only 内核为技术基础；独立指开发历史与合并治理独立，不表示脱离 Linux 许可证或上游安全修复责任。
 
 ## 1. 当前基线
@@ -157,7 +159,7 @@ apt-get install build-essential flex bison bc libelf-dev dwarves \
   libncurses-dev kmod cpio xz-utils zstd busybox-static \
   libssl-dev pkg-config cmake ninja-build shellcheck qemu-system-x86 e2fsprogs
 
-git clone https://github.com/LoveFoxxo/lifox.git
+git clone https://github.com/LoveFoxxo/lifox-independent.git
 cd lifox
 git checkout lifox-independent-20261202
 git submodule update --init lifox-lib-math lifox-lib-security
